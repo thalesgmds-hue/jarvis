@@ -1,242 +1,170 @@
 name: Gerar Jarvis
-on:
-  workflow_dispatch:
-  push:
+on: [workflow_dispatch, push]
 jobs:
   apk:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
+        with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
-      - name: Criar o projeto
+        with: { gradle-version: '8.7' }
+      - name: Criar Projeto
         run: |
           mkdir -p app/src/main/java/com/jarvis app/src/main/assets
-          cat > settings.gradle <<'EOF'
-          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
-          include ':app'
-          EOF
-          cat > build.gradle <<'EOF'
-          plugins {
-            id 'com.android.application' version '8.5.2' apply false
-            id 'org.jetbrains.kotlin.android' version '1.9.24' apply false
-          }
-          EOF
           echo "android.useAndroidX=true" > gradle.properties
-          cat > app/build.gradle <<'EOF'
+          printf "pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\ndependencyResolutionManagement { repositories { google(); mavenCentral() } }\ninclude ':app'\n" > settings.gradle
+          printf "plugins { id 'com.android.application' version '8.5.2' apply false; id 'org.jetbrains.kotlin.android' version '1.9.24' apply false }\n" > build.gradle
+          cat << 'EOF' > app/build.gradle
           plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
-          android {
-            namespace 'com.jarvis'
-            compileSdk 34
-            defaultConfig { applicationId 'com.jarvis'; minSdk 26; targetSdk 34; versionCode 1; versionName '0.1' }
-            compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
-            kotlinOptions { jvmTarget = '17' }
-          }
-          dependencies {
-            implementation 'net.java.dev.jna:jna:5.13.0@aar'
-            implementation 'com.alphacephei:vosk-android:0.3.47@aar'
-          }
+          android { namespace 'com.jarvis'; compileSdk 34; defaultConfig { applicationId 'com.jarvis'; minSdk 26; targetSdk 34; versionCode 2; versionName '0.2' }; compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }; kotlinOptions { jvmTarget = '17' } }
+          dependencies { implementation 'net.java.dev.jna:jna:5.13.0@aar'; implementation 'com.alphacephei:vosk-android:0.3.47@aar' }
           EOF
-          cat > app/src/main/AndroidManifest.xml <<'EOF'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-            <uses-permission android:name="android.permission.RECORD_AUDIO"/>
-            <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-            <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
-            <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-            <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
-            <queries>
-              <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
-              <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
-            </queries>
-            <application android:label="Jarvis">
-              <activity android:name=".MainActivity" android:exported="true">
-                <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-              </activity>
-              <service android:name=".JarvisService" android:foregroundServiceType="microphone" android:exported="false"/>
-            </application>
-          </manifest>
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <manifest xmlns:android="http://android.com">
+          <uses-permission android:name="android.permission.INTERNET"/>
+          <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+          <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+          <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+          <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+          <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+          <queries><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent><intent><action android:name="android.intent.action.SEND"/><data android:mimeType="text/plain"/></intent><intent><action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH"/></intent></queries>
+          <application android:label="Jarvis">
+          <activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
+          <service android:name=".JarvisService" android:foregroundServiceType="microphone" android:exported="false"/>
+          </application></manifest>
           EOF
-          cat > app/src/main/java/com/jarvis/MainActivity.kt <<'EOF'
+          cat << 'EOF' > app/src/main/java/com/jarvis/MainActivity.kt
           package com.jarvis
-          import android.Manifest
-          import android.app.Activity
-          import android.content.Intent
-          import android.content.pm.PackageManager
-          import android.net.Uri
-          import android.os.Bundle
-          import android.provider.Settings
-          import android.widget.TextView
-
+          import android.Manifest; import android.app.Activity; import android.content.Intent; import android.content.pm.PackageManager; import android.graphics.Color; import android.net.Uri; import android.os.Bundle; import android.provider.Settings; import android.widget.*
           class MainActivity : Activity() {
-              private var asked = false
-              override fun onCreate(b: Bundle?) {
-                  super.onCreate(b)
-                  setContentView(TextView(this).apply {
-                      text = "Jarvis: libere as permissões. Depois é só falar."
-                      textSize = 22f
-                      setPadding(48, 200, 48, 48)
-                  })
-              }
-              override fun onResume() {
-                  super.onResume()
-                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                      if (!asked) requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO, "android.permission.POST_NOTIFICATIONS"), 1)
-                      asked = true
-                  } else if (!Settings.canDrawOverlays(this)) {
-                      startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-                  } else startForegroundService(Intent(this, JarvisService::class.java))
-              }
-              override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) { onResume() }
+            private var asked = false
+            override fun onCreate(b: Bundle?) {
+              super.onCreate(b)
+              val p = getSharedPreferences("j", MODE_PRIVATE)
+              val l = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.rgb(12, 18, 28)); setPadding(48, 120, 48, 48) }
+              val e = EditText(this).apply { hint = "Cole a API Key do Gemini (AIzaSy...)"; setText(p.getString("k", "")); setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
+              val btn = Button(this).apply { text = "Salvar e Iniciar Jarvis"; setOnClickListener { p.edit().putString("k", e.text.toString().trim()).apply(); Toast.makeText(this@MainActivity, "Salvo!", Toast.LENGTH_SHORT).show(); check() } }
+              l.addView(TextView(this).apply { text = "J.A.R.V.I.S."; textSize = 26f; setTextColor(Color.CYAN) })
+              l.addView(e); l.addView(btn); setContentView(l)
+            }
+            override fun onResume() { super.onResume(); check() }
+            private fun check() {
+              if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                if (!asked) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO, "android.permission.POST_NOTIFICATIONS"), 1); asked = true }
+              } else if (!Settings.canDrawOverlays(this)) {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+              } else startForegroundService(Intent(this, JarvisService::class.java))
+            }
+            override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) = check()
           }
           EOF
-          cat > app/src/main/java/com/jarvis/JarvisService.kt <<'EOF'
+          cat << 'EOF' > app/src/main/java/com/jarvis/JarvisService.kt
           package com.jarvis
-          import android.app.*
-          import android.content.Intent
-          import android.graphics.Color
-          import android.graphics.PixelFormat
-          import android.os.*
-          import android.speech.tts.TextToSpeech
-          import android.speech.tts.UtteranceProgressListener
-          import android.view.Gravity
-          import android.view.WindowManager
-          import android.widget.TextView
-          import org.json.JSONObject
-          import org.vosk.Model
-          import org.vosk.Recognizer
-          import org.vosk.android.RecognitionListener
-          import org.vosk.android.SpeechService
-          import org.vosk.android.StorageService
-          import java.text.Normalizer
-          import java.text.SimpleDateFormat
-          import java.util.*
-
+          import android.app.*; import android.content.*; import android.graphics.*; import android.media.AudioManager; import android.os.*; import android.provider.MediaStore; import android.speech.tts.*; import android.view.*; import android.widget.TextView; import org.json.*; import org.vosk.*; import org.vosk.android.*; import java.net.*; import java.text.*; import java.util.*; import java.util.concurrent.Executors
           class JarvisService : Service(), RecognitionListener {
-              private var speech: SpeechService? = null
-              private var tts: TextToSpeech? = null
-              private var bubble: TextView? = null
-              private var awakeUntil = 0L
-              private var started = false
-              private val ui = Handler(Looper.getMainLooper())
-              private val wake = Regex("\\b(jarvis|jarbas|jarves|jarvi|chaves)\\b")
-              private val hide = Runnable { hideBubble() }
-
-              override fun onBind(i: Intent?): IBinder? = null
-
-              override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
-                  if (started) return START_STICKY
-                  started = true
-                  getSystemService(NotificationManager::class.java)
-                      .createNotificationChannel(NotificationChannel("j", "Jarvis", NotificationManager.IMPORTANCE_LOW))
-                  startForeground(1, note("Carregando..."))
-                  tts = TextToSpeech(this) { tts?.setLanguage(Locale("pt", "BR")) }
-                  tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                      override fun onStart(u: String?) {}
-                      override fun onDone(u: String?) { resume() }
-                      @Deprecated("") override fun onError(u: String?) { resume() }
-                  })
-                  StorageService.unpack(this, "model", "model", { m: Model ->
-                      speech = SpeechService(Recognizer(m, 16000f), 16000f).also { it.startListening(this) }
-                      status("Ouvindo. Diga: Jarvis")
-                  }, { e -> status("Erro: ${e.message}") })
-                  return START_STICKY
+            private var speech: SpeechService? = null; private var tts: TextToSpeech? = null; private var bubble: TextView? = null
+            private var awake = 0L; private var started = false; private val ui = Handler(Looper.getMainLooper()); private val bg = Executors.newSingleThreadExecutor()
+            private val wake = Regex("\\b(jarvis|jarbas|jarves|jarvi|chaves)\\b"); private val hide = Runnable { hideBubble() }
+            override fun onBind(i: Intent?): IBinder? = null
+            override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
+              if (started) return START_STICKY; started = true
+              getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("j", "Jarvis", NotificationManager.IMPORTANCE_LOW))
+              startForeground(1, note("Iniciando..."))
+              tts = TextToSpeech(this) { tts?.language = Locale("pt", "BR") }
+              tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(u: String?) {}; override fun onDone(u: String?) = resume()
+                @Deprecated("") override fun onError(u: String?) = resume()
+              })
+              StorageService.unpack(this, "model", "model", { m: Model -> speech = SpeechService(Recognizer(m, 16000f), 16000f).also { it.startListening(this) }; status("Online. Diga: Jarvis") }, { status("Erro: ${it.message}") })
+              return START_STICKY
+            }
+            private fun note(t: String) = Notification.Builder(this, "j").setContentTitle("J.A.R.V.I.S.").setContentText(t).setSmallIcon(android.R.drawable.ic_btn_speak_now).build()
+            private fun status(t: String) = getSystemService(NotificationManager::class.java).notify(1, note(t))
+            private fun resume() { ui.postDelayed({ speech?.reset(); speech?.setPause(false) }, 400) }
+            private fun show(t: String) { ui.post {
+              val wm = getSystemService(WindowManager::class.java); ui.removeCallbacks(hide)
+              if (bubble == null) {
+                val v = TextView(this).apply { setBackgroundColor(Color.argb(230, 10, 25, 45)); setTextColor(Color.CYAN); textSize = 16f; setPadding(48, 32, 48, 32) }
+                val p = WindowManager.LayoutParams(-2, -2, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; y = 200 }
+                wm.addView(v, p); bubble = v
               }
-
-              private fun note(t: String): Notification = Notification.Builder(this, "j")
-                  .setContentTitle("Jarvis").setContentText(t)
-                  .setSmallIcon(android.R.drawable.ic_btn_speak_now).build()
-              private fun status(t: String) = getSystemService(NotificationManager::class.java).notify(1, note(t))
-              private fun resume() { ui.postDelayed({ speech?.reset(); speech?.setPause(false) }, 400) }
-
-              private fun show(t: String) {
-                  val wm = getSystemService(WindowManager::class.java)
-                  ui.removeCallbacks(hide)
-                  if (bubble == null) {
-                      val v = TextView(this).apply {
-                          setBackgroundColor(Color.rgb(10, 30, 60)); setTextColor(Color.CYAN)
-                          textSize = 18f; setPadding(48, 32, 48, 32)
-                      }
-                      val p = WindowManager.LayoutParams(-2, -2, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
-                      p.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                      p.y = 200
-                      wm.addView(v, p)
-                      bubble = v
-                  }
-                  bubble?.text = t
-                  ui.postDelayed(hide, 6000)
+              bubble?.text = t; ui.postDelayed(hide, 7000)
+            } }
+            private fun hideBubble() { bubble?.let { getSystemService(WindowManager::class.java).removeView(it) }; bubble = null }
+            private fun say(t: String) { ui.post { show(t); speech?.setPause(true); if (tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "j") != TextToSpeech.SUCCESS) resume() } }
+            private fun clean(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}"), "").trim()
+            private fun handle(heard: String) {
+              val raw = heard.trim(); val t = clean(raw); if (t.isEmpty()) return; status("Ouvi: $raw")
+              val m = wake.find(t); val cmd = when { m != null -> t.substring(m.range.last + 1).trim(); SystemClock.elapsedRealtime() < awake -> t; else -> return }
+              awake = 0
+              if (cmd.isEmpty()) { awake = SystemClock.elapsedRealtime() + 8000; say("Às suas ordens."); return }
+              when {
+                "hora" in cmd -> say("Agora são " + SimpleDateFormat("HH:mm", Locale("pt", "BR")).format(Date()))
+                cmd.startsWith("abr") -> openApp(cmd.substringAfter(" ", "").removePrefix("o ").removePrefix("a "))
+                cmd.startsWith("tocar ") || cmd.startsWith("toque ") -> playMusic(cmd.substringAfter(" "))
+                "pausar" in cmd || "parar musica" in cmd -> { mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); say("Pausado.") }
+                "proxima" in cmd || "pular" in cmd -> { mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT); say("Próxima.") }
+                cmd.startsWith("anot") || cmd.startsWith("nota ") -> saveNote(cmd.substringAfter(" "))
+                cmd.startsWith("criar arquivo") || cmd.startsWith("crie um arquivo") -> saveFile("Jarvis_${System.currentTimeMillis()/1000}.txt", cmd.substringAfter("arquivo ").removePrefix("sobre ").removePrefix("com "))
+                else -> askAI(raw)
               }
-              private fun hideBubble() {
-                  bubble?.let { getSystemService(WindowManager::class.java).removeView(it) }
-                  bubble = null
+            }
+            private fun openApp(name: String) {
+              val q = name.replace(" ", ""); val all = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+              val app = all.map { it to clean(it.loadLabel(packageManager).toString()).replace(" ", "") }.filter { q.length > 1 && (it.second.contains(q) || q.contains(it.second)) }.minByOrNull { kotlin.math.abs(it.second.length - q.length) }?.first
+              val launch = app?.let { packageManager.getLaunchIntentForPackage(it.activityInfo.packageName) } ?: return say("Não achei $name")
+              say("Abrindo ${app.loadLabel(packageManager)}"); startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            private fun playMusic(q: String) {
+              say("Tocando $q")
+              try { startActivity(Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).putExtra(SearchManager.QUERY, q).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { say("Player não encontrado.") }
+            }
+            private fun mediaKey(k: Int) { (getSystemService(AUDIO_SERVICE) as AudioManager).apply { dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, k)); dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, k)) } }
+            private fun saveNote(txt: String) {
+              val i = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, txt); setPackage("com.samsung.android.app.notes"); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+              try { startActivity(i); say("Anotado no Samsung Notes.") } catch (e: Exception) { i.setPackage(null); startActivity(Intent.createChooser(i, "Salvar nota").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
+            private fun saveFile(name: String, content: String) {
+              try {
+                val v = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, name); put(MediaStore.MediaColumns.MIME_TYPE, "text/plain"); put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOCUMENTS + "/Jarvis") }
+                contentResolver.insert(MediaStore.Files.getContentUri("external"), v)?.let { contentResolver.openOutputStream(it)?.use { o -> o.write(content.toByteArray()) }; say("Arquivo salvo em Documentos.") }
+              } catch (e: Exception) { say("Erro ao criar arquivo.") }
+            }
+            private fun askAI(prompt: String) {
+              val k = getSharedPreferences("j", MODE_PRIVATE).getString("k", "") ?: ""
+              if (k.isEmpty()) return say("Cole sua API Key na tela inicial.")
+              show("Pensando...")
+              bg.execute {
+                try {
+                  val url = URL("https://" + "https://googleapis.com" + k)
+                  val c = (url.openConnection() as HttpURLConnection).apply { requestMethod = "POST"; setRequestProperty("Content-Type", "application/json"); doOutput = true }
+                  val sys = "Você é o JARVIS. Responda em português em no máximo 2 frases curtas. Se o usuário pedir ação, responda APENAS JSON: {\"acao\":\"abrir_app\",\"valor\":\"nome\"} ou {\"acao\":\"tocar_musica\",\"valor\":\"nome\"} ou {\"acao\":\"anotar\",\"valor\":\"texto\"} ou {\"acao\":\"criar_arquivo\",\"titulo\":\"arq.txt\",\"valor\":\"conteudo\"}."
+                  val body = JSONObject().put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys)))).put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
+                  c.outputStream.use { it.write(body.toString().toByteArray()) }
+                  val reply = JSONObject(c.inputStream.bufferedReader().readText()).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text").trim()
+                  if (reply.startsWith("{")) {
+                    val j = JSONObject(reply)
+                    when (j.optString("acao")) {
+                      "abrir_app" -> openApp(j.optString("valor"))
+                      "tocar_musica" -> playMusic(j.optString("valor"))
+                      "anotar" -> saveNote(j.optString("valor"))
+                      "criar_arquivo" -> saveFile(j.optString("titulo", "jarvis.txt"), j.optString("valor"))
+                      else -> say(reply)
+                    }
+                  } else say(reply.replace("*", ""))
+                } catch (e: Exception) { say("Erro na conexão com a IA.") }
               }
-
-              private fun say(t: String) {
-                  show(t)
-                  speech?.setPause(true)
-                  if (tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "j") != TextToSpeech.SUCCESS) resume()
-              }
-
-              private fun clean(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD)
-                  .replace(Regex("\\p{Mn}"), "").trim()
-
-              private fun handle(heard: String) {
-                  val t = clean(heard)
-                  if (t.isEmpty()) return
-                  status("Ouvi: $t")
-                  val m = wake.find(t)
-                  val cmd = when {
-                      m != null -> t.substring(m.range.last + 1).trim()
-                      SystemClock.elapsedRealtime() < awakeUntil -> t
-                      else -> return
-                  }
-                  awakeUntil = 0
-                  when {
-                      cmd.isEmpty() -> { awakeUntil = SystemClock.elapsedRealtime() + 8000; say("Sim?") }
-                      "hora" in cmd -> say("Agora são " + SimpleDateFormat("HH:mm", Locale("pt", "BR")).format(Date()))
-                      cmd.startsWith("abr") -> open(cmd.substringAfter(" ", "").removePrefix("o ").removePrefix("a "))
-                      else -> say("Ainda não sei fazer isso")
-                  }
-              }
-
-              private fun open(name: String) {
-                  val q = name.replace(" ", "")
-                  val all = packageManager.queryIntentActivities(
-                      Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-                  val app = all.map { it to clean(it.loadLabel(packageManager).toString()).replace(" ", "") }
-                      .filter { q.length > 1 && (it.second.contains(q) || q.contains(it.second)) }
-                      .minByOrNull { kotlin.math.abs(it.second.length - q.length) }?.first
-                  val launch = app?.let { packageManager.getLaunchIntentForPackage(it.activityInfo.packageName) }
-                  if (launch == null) return say("Não achei o aplicativo $name")
-                  say("Abrindo ${app?.loadLabel(packageManager)}")
-                  startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-              }
-
-              override fun onPartialResult(h: String?) {
-                  val p = clean(JSONObject(h ?: "{}").optString("partial"))
-                  if (wake.containsMatchIn(p)) show("Ouvindo...")
-              }
-              override fun onResult(h: String?) = handle(JSONObject(h ?: "{}").optString("text"))
-              override fun onFinalResult(h: String?) {}
-              override fun onError(e: Exception?) { status("Erro: ${e?.message}") }
-              override fun onTimeout() {}
-              override fun onDestroy() { speech?.shutdown(); tts?.shutdown(); hideBubble() }
+            }
+            override fun onPartialResult(h: String?) { if (wake.containsMatchIn(clean(JSONObject(h ?: "{}").optString("partial")))) show("Ouvindo...") }
+            override fun onResult(h: String?) = handle(JSONObject(h ?: "{}").optString("text"))            override fun onFinalResult(h: String?) {}; override fun onError(e: Exception?) = status("Erro: ${e?.message}"); override fun onTimeout() {}
+            override fun onDestroy() { speech?.shutdown(); tts?.shutdown(); hideBubble() }
           }
           EOF
-      - name: Baixar a voz em portugues
+      - name: Baixar Voz
         run: |
-          curl -fLo m.zip https://alphacephei.com/vosk/models/vosk-model-small-pt-0.3.zip
-          unzip -q m.zip
-          mv vosk-model-small-pt-0.3 app/src/main/assets/model
-          echo jarvis-pt-1 > app/src/main/assets/model/uuid
+          curl -fLo m.zip "https://alphacephei.com"
+          unzip -q m.zip && mv vosk-model-small-pt-0.3 app/src/main/assets/model && echo jarvis-pt-1 > app/src/main/assets/model/uuid
       - name: Compilar
         run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
-        with:
-          name: Jarvis-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+        with: { name: Jarvis-APK, path: app/build/outputs/apk/debug/app-debug.apk }
